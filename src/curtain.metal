@@ -1,0 +1,82 @@
+// Integrate the auroral curtain as adjacent emitting fibers. Each
+// projected width and every column height varies with viewing distance.
+struct ThreadLight { float4 point, light, axis; };
+struct ThreadOut{
+    float4 pos [[position]];
+    float2 local;
+    float4 tone [[flat]];
+    float2 spread [[flat]];
+};
+vertex ThreadOut curtainVS(constant Frame& f [[buffer(0)]],device const ThreadLight* sheet [[buffer(1)]],uint i [[instance_id]],uint v [[vertex_id]]){
+    ThreadLight filament=sheet[i];
+    float2 foot=filament.point.xy;
+    float w=filament.point.z;
+    float t=f.screen.z;
+    float2 center=float2(0.f,f.orbit.x)+f.orbit.z*float2(sin(f.orbit.y),cos(f.orbit.y));
+    float2 up=filament.axis.xy;
+    float2 side=float2(-up.y,up.x);
+    float index=filament.light.z, id=filament.light.w;
+    float wave=vn(float2(index*3.8f+id,.72f*t));
+    float small=vn(float2(index*12.1f+id,t*.47f+41.2f));
+    float lines=vn(float2(index*23.75f+id+3.1f,t*.89f));
+    foot+=up*(.76f*wave+.44f*small-.55f)*w;
+    float folded=ss(57.296f,57.93f,t)*ss(60.58f,59.53f,t);
+    float patch=vn(float2(index*1.28f+.383f*id,t*.297f));
+    float blow=vn(float2(index*3.43f+.917f*id+.63f*patch,t*.518f));
+    float impulse=.71f*patch+.44f*blow-.574f;
+    float curl=ss(392.f,84.f,foot.x)*ss(57.12f,57.52f,t)+.527f*folded;
+    foot+=curl*w*(side*impulse*3.17f+up*(1.132f*impulse));
+    float single=g((seam(index)-.011f)/.109f);
+    float group=vn(float2(index*.937f+id+12.11f,.368f*t));
+    float pulse=vn(float2(index*1.94f+15.21f,id+.163f*t));
+    float curtains=ss(.039f,.74f,group*.53f+.41f*pulse+.307f*single);
+    float spike=(.178f+1.03f*single+.283f*sq(lines))*(.48f+.68f*wave+.32f*small)*(.431f+curtains);
+    float wall=(.321f+.481f*wave+.163f*small+.47f*single)*(.641f+.533f*curtains);
+    float h=clamp(filament.point.w,8.f,143.f)*(.72f+.401f*group);
+    float close=ss(119.f,57.f,f.orbit.z-length(foot-center));
+    float taper=1.f-folded*(.279f+.136f*close+.095f*ss(58.71f,59.45f,t));
+    w*=taper;
+    float2 delta=mix(float2(-5.1f*w,-14.1f*w),float2(5.1f*w,2.83f*h),corner(v));
+    float2 pos=foot+(delta.x+delta.y*(.116f*wave-.058f))*side+delta.y*up;
+    float power=1.f-.22f*ss(57.57f,58.36f,t)*ss(59.28f,58.72f,t);
+    float haze=ss(56.93f,57.54f,t);
+    float dist=f.orbit.z-length(foot-center);
+    power*=ss(-37.f,21.f,dist);
+    float4 tone=float4(filament.light.x*wall,filament.light.y*spike,filament.light.y*(.61f+.42f*small),haze);
+    if(filament.axis.z>.5f)tone.xyz*=1.f+.251f*ss(57.23f,58.f,t);
+    tone.yz*=1.f+.76f*ss(59.23f,59.97f,t);
+    tone.x*=1.f+.41f*ss(59.6f,60.f,t);
+    float low=ss(57.034f,57.648f,t);
+    float old=filament.axis.z;
+    float late=ss(57.37f,58.07f,t);
+    float slope=ss(104.f,256.f,dist);
+    float grazing=ss(119.f,53.f,dist);
+    float rim=ss(58.14f,58.79f,t)*ss(207.f,117.f,dist);
+    tone.x*=1.f-.41f*old*late+.16f*rim;
+    tone.yz*=1.f-.32f*low*old-.111f*late*slope;
+    power*=1.f-.328f*low*grazing+.291f*late*slope;
+    if(id>38.f&&id<67.f)power*=1.f-.473f*low*ss(58.29f,57.71f,t);
+    tone.x*=1.f+.279f*folded*close;
+    power*=1.f+folded*(.061f+.273f*close+.116f*wave+.06f*ss(58.91f,59.34f,t));
+    tone.xyz*=power*(1.f+.113f*folded)/taper;
+    return {clip2D(pos-f.jitter.xy*f.jitter.zw),delta/w,tone,float2(h/w,1.f+.42f*lines)};
+}
+fragment float4 curtainFS(ThreadOut in [[stage_in]]){
+    float x=in.local.x,y=in.local.y;
+    float r2=x*x+y*y;
+    float span=in.spread.x;
+    float toe=exp(-r2);
+    float halo=exp(-r2*.14f)*.397f;
+    float3 light=mix(float3(.179,.197,.183),float3(.181,.177,.153),in.tone.w)*in.tone.x*(toe*.719f+halo*1.096f);
+    light+=float3(.022,.054,.047)*in.tone.x*g(x*.531f)*g((y+1.27f)*.341f)*(1.f-.61f*in.tone.w);
+    float wave=ss(-.7f,.223f,y)*g((y-.68f)/(span*in.spread.y));
+    float beam=g(x*(1.19f+.27f*ss(2.1f,5.84f,y)))*wave;
+    float mist=g(x*.551f)*g((y-1.72f)/(span*1.06f))*ss(-2.84f,1.44f,y);
+    light+=float3(.276,.121,.133)*in.tone.y*(beam+.19f*mist)*(1.01f-.207f*in.tone.w);
+    light+=float3(.076,.05,.051)*in.tone.z*mist;
+    light+=float3(.038,.041,.038)*in.tone.w*in.tone.x*g(x*.417f)*g((y-.44f)*.366f);
+    float tail=g((y+4.6f)*.189f)*g(x*.478f)*ss(1.29f,-.937f,y);
+    light+=float3(.043,.051,.05)*in.tone.w*(in.tone.x+.327f*in.tone.z)*tail;
+    light*=.96f-.127f*in.tone.w;
+    return float4(light,1);
+}
