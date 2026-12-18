@@ -1,7 +1,10 @@
 // flight.js — 自由飞行： arcade 飞行模型（地面山区 / 太空两域）、追踪相机、地形碰撞
 import * as THREE from '../../vendor/three.module.js';
 import { buildDroneGeometry } from '../world/station.js';
+import { STATION_POS } from '../world/orbit.js';
 import { clamp, saturate, lerp, smooth } from '../core/util.js';
+
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 
 export class Flight {
   constructor(ctx) {
@@ -37,9 +40,21 @@ export class Flight {
     this.throttle = 0.35;
     if (fromPos) this.pos.copy(fromPos); else {
       if (mode === 'ground') this.pos.set(300, 240, 1500);
-      else this.pos.set(13000, 4200, 2000);
+      else {
+        // 太空：出生在环站外侧高轨，机头朝向地球（环站作前景，避免面向空域黑屏）
+        const sHat = _v1.copy(STATION_POS).normalize(); // 站方向单位向量，|STATION_POS|≈11820
+        this.pos.copy(sHat).multiplyScalar(20000);
+        // 垂直侧移，让环站不遮挡地球正中
+        _v2.set(-sHat.z, 0, sHat.x).normalize();
+        this.pos.addScaledVector(_v2, 2500);
+      }
     }
     if (fromQuat) this.quat.copy(fromQuat);
+    else if (mode === 'space' && !fromPos) {
+      // 机头指向地心
+      const dir = _v3.copy(this.pos).multiplyScalar(-1).normalize();
+      this.quat.setFromUnitVectors(_v4.set(0, 0, 1), dir);
+    }
     else this.quat.identity();
     this.craft.visible = this.camMode === 0;
     // 挂到正确的场景
@@ -48,7 +63,10 @@ export class Flight {
       this.craft.removeFromParent();
       scene.add(this.craft);
     }
-    this._camPos.copy(this.pos).add(new THREE.Vector3(0, 6, 30));
+    // 初始化追尾相机基准（避免切場第一帧跳切）
+    this._fwd.set(0, 0, 1).applyQuaternion(this.quat);
+    this._camPos.copy(this.pos).addScaledVector(this._fwd, -14);
+    this._camPos.y += 5;
     this.ctx.audio && this.ctx.audio.chapter('fly');
     this._showHUD(true);
   }
