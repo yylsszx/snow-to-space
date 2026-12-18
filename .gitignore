@@ -1,2 +1,8 @@
+# 原作离线渲染输出
 /output/
 .DS_Store
+
+# Web 开发与部署
+node_modules/
+.wrangler/
+*.log

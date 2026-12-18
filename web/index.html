@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="雪岭：升轨 — 互动微电影 / 飞行游戏。雪山到太空的实时程序化渲染，WebGL 实时版。">
+<title>雪岭：升轨 · Snow Ridge to Orbit</title>
+<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230b1016'/><path d='M6 22 L16 8 L26 22 L21 22 L16 14.5 L11 22 Z' fill='%23a8c8e8'/><circle cx='16' cy='25' r='2.2' fill='%23e8b06a'/></svg>">
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <!-- 电影遮幅（2.39:1） -->
+  <div id="letterbox"><div class="bar top"></div><div class="bar bottom"></div></div>
+
+  <!-- 章节过场黑场 -->
+  <div id="fade"></div>
+  <div id="whiteout"></div>
+
+  <!-- UI 层 -->
+  <div id="ui">
+
+    <!-- 启动 / 加载 -->
+    <div id="boot" class="screen">
+      <div class="boot-inner">
+        <div class="boot-peak"><svg viewBox="0 0 64 64" width="72" height="72"><path d="M8 46 L32 14 L56 46 L47 46 L32 26 L17 46 Z" fill="none" stroke="#a8c8e8" stroke-width="2.4"/><path d="M20 46 L32 30 L44 46 Z" fill="none" stroke="#5c7ea6" stroke-width="1.6"/><circle cx="32" cy="52" r="2.6" fill="#e8b06a"/></svg></div>
+        <h1 class="film-title">雪岭<span class="dot">·</span>升轨</h1>
+        <div class="film-sub">SNOW&nbsp;RIDGE&nbsp;TO&nbsp;ORBIT</div>
+        <div class="boot-status" id="boot-status">正在生成山脉…</div>
+        <div class="boot-bar"><div id="boot-fill"></div></div>
+        <div class="boot-tip" id="boot-tip">全部场景由程序实时生成，不读取任何模型或贴图文件</div>
+      </div>
+    </div>
+
+    <!-- 主菜单 -->
+    <div id="menu" class="screen hidden">
+      <div class="menu-bg"></div>
+      <div class="menu-inner">
+        <h1 class="film-title">雪岭<span class="dot">·</span>升轨</h1>
+        <div class="film-sub">SNOW&nbsp;RIDGE&nbsp;TO&nbsp;ORBIT</div>
+        <nav class="menu-list">
+          <button class="menu-btn primary" id="btn-film"><span class="zh">观看影片</span><span class="en">INTERACTIVE&nbsp;FILM</span></button>
+          <button class="menu-btn" id="btn-fly"><span class="zh">自由飞行</span><span class="en">FREE&nbsp;FLIGHT</span></button>
+          <button class="menu-btn" id="btn-missions"><span class="zh">任务挑战</span><span class="en">MISSIONS</span></button>
+          <button class="menu-btn" id="btn-photo"><span class="zh">摄影模式</span><span class="en">PHOTO&nbsp;MODE</span></button>
+          <button class="menu-btn" id="btn-chapters"><span class="zh">章节选择</span><span class="en">CHAPTERS</span></button>
+          <button class="menu-btn" id="btn-settings"><span class="zh">设置</span><span class="en">SETTINGS</span></button>
+          <button class="menu-btn" id="btn-about"><span class="zh">关于</span><span class="en">ABOUT</span></button>
+        </nav>
+        <div class="menu-foot" id="menu-foot">实时程序化渲染 · 原声由 WebAudio 即时合成</div>
+      </div>
+    </div>
+
+    <!-- 观影 UI -->
+    <div id="film-ui" class="hidden">
+      <div id="chapter-card"><div class="ch-index" id="ch-index">序章</div><div class="ch-title" id="ch-title">风雪</div></div>
+      <div id="subtitle"></div>
+      <div id="radio-tag">◈ 通讯</div>
+      <div id="film-progress">
+        <div class="fp-track"><div class="fp-fill" id="fp-fill"></div><div class="fp-ticks" id="fp-ticks"></div></div>
+        <div class="fp-label" id="fp-label">00:00</div>
+      </div>
+      <div id="film-hint">空格 暂停 · 回车 跳过本章 · Esc 菜单</div>
+      <div id="takeover" class="hidden">
+        <div class="tk-title">可接管镜头</div>
+        <div class="tk-desc" id="tk-desc">按 <b>F</b> 亲自驾驶 · 5 秒后自动继续</div>
+        <div class="tk-count" id="tk-count"></div>
+      </div>
+    </div>
+
+    <!-- 游戏 HUD -->
+    <div id="game-ui" class="hidden">
+      <div id="hud-left">
+        <div class="gauge"><div class="g-label">速度</div><div class="g-value"><span id="hud-speed">0</span><span class="g-unit"> m/s</span></div><div class="g-bar"><div id="hud-speed-bar"></div></div></div>
+        <div class="gauge"><div class="g-label">高度</div><div class="g-value"><span id="hud-alt">0</span><span class="g-unit"> m</span></div><div class="g-bar"><div id="hud-alt-bar"></div></div></div>
+        <div class="gauge throttle"><div class="g-label">推进</div><div class="g-bar"><div id="hud-thr-bar"></div></div></div>
+      </div>
+      <div id="hud-compass"><div class="compass-window"><div class="compass-strip" id="compass-strip"></div></div><div class="compass-c"></div></div>
+      <div id="hud-right">
+        <button id="hud-domain" class="hidden">切换域 · TAB</button>
+        <div class="obj-title" id="obj-title">自由飞行</div>
+        <div class="obj-text" id="obj-text">W/S 推进 · 鼠标转向 · Shift 加速</div>
+        <div class="obj-timer hidden" id="obj-timer">00:00.0</div>
+      </div>
+      <div id="gate-arrow" class="hidden"><svg viewBox="0 0 40 40"><path d="M20 4 L32 32 L20 25 L8 32 Z" fill="currentColor"/></svg></div>
+      <div id="gate-dist" class="hidden">0 m</div>
+    </div>
+
+    <!-- 任务结算 -->
+    <div id="results" class="screen hidden">
+      <div class="panel">
+        <div class="r-title" id="r-title">任务完成</div>
+        <div class="r-medal" id="r-medal">金牌</div>
+        <div class="r-time" id="r-time">00:00.0</div>
+        <div class="r-best" id="r-best">最佳 00:00.0</div>
+        <div class="r-btns">
+          <button class="menu-btn small" id="r-retry">再试一次</button>
+          <button class="menu-btn small" id="r-next">下一任务</button>
+          <button class="menu-btn small" id="r-exit">返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 摄影模式面板 -->
+    <div id="photo-ui" class="hidden">
+      <div class="ph-panel">
+        <div class="ph-title">摄影模式</div>
+        <div class="ph-row"><label>焦段</label><input type="range" id="ph-focal" min="18" max="135" value="35"><span id="ph-focal-v">35mm</span></div>
+        <div class="ph-row"><label>滤镜</label><div class="ph-filters" id="ph-filters"></div></div>
+        <div class="ph-row"><label>颗粒</label><input type="range" id="ph-grain" min="0" max="100" value="45"><span id="ph-grain-v">45</span></div>
+        <div class="ph-row"><label>暗角</label><input type="range" id="ph-vig" min="0" max="100" value="60"><span id="ph-vig-v">60</span></div>
+        <div class="ph-row"><label>遮幅</label><button class="ph-toggle" id="ph-bar">开</button></div>
+        <div class="ph-row"><label>隐藏界面</label><button class="ph-toggle" id="ph-hide">否</button></div>
+        <div class="ph-row"><button class="menu-btn small" id="ph-shot">快门（回车）</button></div>
+        <div class="ph-row"><button class="menu-btn small" id="ph-exit">退出（Esc）</button></div>
+      </div>
+    </div>
+
+    <!-- 暂停 / 设置 / 关于 -->
+    <div id="pause" class="screen hidden">
+      <div class="panel">
+        <div class="p-title" id="pause-title">已暂停</div>
+        <nav class="menu-list small">
+          <button class="menu-btn" id="p-resume">继续</button>
+          <button class="menu-btn" id="p-skip">跳过本章</button>
+          <button class="menu-btn" id="p-settings">设置</button>
+          <button class="menu-btn" id="p-exit">退出到主菜单</button>
+        </nav>
+      </div>
+    </div>
+
+    <div id="settings" class="screen hidden">
+      <div class="panel wide">
+        <div class="p-title">设置</div>
+        <div class="set-group">
+          <div class="set-title">画质</div>
+          <div class="set-opts" id="set-quality">
+            <button data-q="auto" class="on">自动</button><button data-q="4">极致</button><button data-q="3">高</button><button data-q="2">中</button><button data-q="1">低</button>
+          </div>
+          <div class="set-note" id="set-fps">—</div>
+        </div>
+        <div class="set-group">
+          <div class="set-title">音乐音量</div>
+          <input type="range" id="set-music" min="0" max="100" value="70">
+          <div class="set-title">音效音量</div>
+          <input type="range" id="set-sfx" min="0" max="100" value="80">
+        </div>
+        <div class="set-group">
+          <div class="set-title">字幕</div>
+          <div class="set-opts" id="set-subs"><button data-s="1" class="on">开</button><button data-s="0">关</button></div>
+        </div>
+        <div class="set-group" id="set-controls-info">
+          <div class="set-title">操作</div>
+          <div class="ctrl-grid">
+            <span>W / S</span><span>推进 / 减速</span>
+            <span>鼠标 / 方向键</span><span>俯仰与偏航</span>
+            <span>A / D</span><span>滚转</span>
+            <span>Shift</span><span>加速</span>
+            <span>C</span><span>切换镜头</span>
+            <span>F</span><span>接管 / 互动</span>
+            <span>P</span><span>摄影模式</span>
+            <span>空格 / Esc</span><span>暂停 / 菜单</span>
+          </div>
+        </div>
+        <button class="menu-btn small" id="set-close">返回</button>
+      </div>
+    </div>
+
+    <div id="about" class="screen hidden">
+      <div class="panel wide">
+        <div class="p-title">关于</div>
+        <div class="about-body">
+          <p><b>《雪岭·升轨》</b>是一部完全在浏览器里实时生成的互动微电影：山体、发射井、车队、地球与万点灯火，全部由程序化算法即时构建，不加载任何模型、贴图或视频文件。配乐与音效由 WebAudio 实时合成。</p>
+          <p>本项目是开源项目 <b>snow-to-space</b>（《雪山到太空》）的实时 Web 版。原作以 C++ 与 Metal 在 Mac 上离线程序化重建了一段 71 秒的电影长镜头；本作延续其“一切皆程序”的思想，把同一座雪山搬进了实时渲染的 WebGL 世界，并扩展为一段可自由驾驶的完整旅程。</p>
+          <p>故事与全部素材均为原创，与任何电影作品无关。MIT 许可证。</p>
+        </div>
+        <button class="menu-btn small" id="about-close">返回</button>
+      </div>
+    </div>
+
+    <!-- 章节选择 -->
+    <div id="chapters" class="screen hidden">
+      <div class="panel wide">
+        <div class="p-title">章节</div>
+        <div class="ch-grid" id="ch-grid"></div>
+        <button class="menu-btn small" id="ch-close">返回</button>
+      </div>
+    </div>
+
+    <!-- 任务选择 -->
+    <div id="missions" class="screen hidden">
+      <div class="panel wide">
+        <div class="p-title">任务挑战</div>
+        <div class="ms-grid" id="ms-grid"></div>
+        <button class="menu-btn small" id="ms-close">返回</button>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+
+    <div id="err" class="screen hidden">
+      <div class="panel">
+        <div class="p-title">渲染遇到问题</div>
+        <div class="err-text" id="err-text">图形上下文中断。点击下方按钮尝试恢复。</div>
+        <button class="menu-btn small" id="err-recover">恢复</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 移动端触控 -->
+  <div id="touch" class="hidden">
+    <div id="t-stick"><div id="t-knob"></div></div>
+    <div id="t-throttle"><div id="t-th-fill"></div></div>
+    <div id="t-boost">加速</div>
+  </div>
+</div>
+
+<script type="module" src="main.js?v=3"></script>
+</body>
+</html>
